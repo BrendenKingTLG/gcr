@@ -1,0 +1,149 @@
+version: '3'
+
+tasks:
+
+  # ---------------------------------------------------------------------------
+  # Default
+  # ---------------------------------------------------------------------------
+
+  default:
+    desc: List all available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  # ---------------------------------------------------------------------------
+  # Setup
+  # ---------------------------------------------------------------------------
+
+  install:
+    desc: Install all Python workspace dependencies and frontend node modules
+    cmds:
+      - uv sync --all-packages
+      - cd services/ui && pnpm install
+
+  # ---------------------------------------------------------------------------
+  # Python
+  # ---------------------------------------------------------------------------
+
+  py:lint:
+    desc: Lint Python code across the entire workspace with ruff
+    cmds:
+      - uv run ruff check .
+
+  py:lint-fix:
+    desc: Auto-fix ruff lint violations where possible
+    cmds:
+      - uv run ruff check . --fix
+
+  py:format:
+    desc: Format Python code with ruff formatter
+    cmds:
+      - uv run ruff format .
+
+  py:format-check:
+    desc: Check Python formatting without writing changes
+    cmds:
+      - uv run ruff format . --check
+
+  py:typecheck:
+    desc: Run mypy type checker across all services and core
+    cmds:
+      - uv run mypy services/ core/
+
+  py:test:
+    desc: Run all Python tests with coverage
+    cmds:
+      - uv run pytest --cov
+
+  py:test-service:
+    desc: "Run tests for one service. Usage: task py:test-service -- api"
+    cmds:
+      - uv run pytest services/{{.CLI_ARGS}} -v --cov=services/{{.CLI_ARGS}}
+
+  py:check:
+    desc: Run lint + format-check + typecheck in one pass
+    deps: [py:lint, py:format-check, py:typecheck]
+
+  # ---------------------------------------------------------------------------
+  # Frontend (UI)
+  # ---------------------------------------------------------------------------
+
+  ui:lint:
+    desc: Lint the React frontend with ESLint
+    dir: services/ui
+    cmds:
+      - pnpm lint
+
+  ui:build:
+    desc: Build the frontend for production
+    dir: services/ui
+    cmds:
+      - pnpm build
+
+  ui:preview:
+    desc: Preview the production frontend build locally
+    dir: services/ui
+    cmds:
+      - pnpm preview
+
+  ui:dev:
+    desc: Start the React UI development server on port 3000
+    dir: services/ui
+    cmds:
+      - pnpm dev
+
+  # ---------------------------------------------------------------------------
+  # Development servers
+  # ---------------------------------------------------------------------------
+
+  api:dev:
+    desc: Start the FastAPI development server on port 8000 with hot reload
+    cmds:
+      - uv run uvicorn gcr_api.main:application --reload --port 8000
+
+  # ---------------------------------------------------------------------------
+  # Infrastructure
+  # ---------------------------------------------------------------------------
+
+  infra:synth:
+    desc: Synthesise CloudFormation templates without deploying
+    dir: infra
+    cmds:
+      - uv run cdk synth
+
+  infra:deploy:
+    desc: "Deploy CDK stacks to an environment. Usage: task infra:deploy -- dev"
+    dir: infra
+    cmds:
+      - uv run cdk deploy --context env={{.CLI_ARGS}}
+
+  infra:diff:
+    desc: "Diff CDK changes against deployed stack. Usage: task infra:diff -- dev"
+    dir: infra
+    cmds:
+      - uv run cdk diff --context env={{.CLI_ARGS}}
+
+  # ---------------------------------------------------------------------------
+  # Meta
+  # ---------------------------------------------------------------------------
+
+  check:
+    desc: Run all linters — Python and frontend
+    deps: [py:check, ui:lint]
+
+  # ---------------------------------------------------------------------------
+  # Security
+  # ---------------------------------------------------------------------------
+
+  sec:baseline:
+    desc: Regenerate the detect-secrets baseline (run after auditing a new finding)
+    cmds:
+      # Redirect stderr to /dev/null so uv warnings don't corrupt the JSON file.
+      - uv run detect-secrets scan --exclude-files 'node_modules|\.venv|uv\.lock|pnpm-lock\.yaml|\.git' 2>/dev/null > .secrets.baseline
+      - echo "Baseline updated. Review .secrets.baseline and commit it."
+
+  sec:audit:
+    desc: Interactively audit flagged secrets in the baseline
+    cmds:
+      - uv run detect-secrets audit .secrets.baseline

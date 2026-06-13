@@ -1,0 +1,122 @@
+repos:
+
+  # ---------------------------------------------------------------------------
+  # General file hygiene
+  # ---------------------------------------------------------------------------
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+        # tsconfig files use JSONC (comments allowed) — not valid JSON.
+        exclude: tsconfig.*\.json$
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+      - id: no-commit-to-branch
+        args: [--branch, main]
+
+  # ---------------------------------------------------------------------------
+  # Security — detect-secrets
+  # Scans staged files for hardcoded credentials, API keys, and tokens.
+  # A .secrets.baseline file records known false-positives so only new
+  # additions are blocked. Regenerate the baseline with:
+  #   uv run detect-secrets scan > .secrets.baseline
+  # ---------------------------------------------------------------------------
+
+  - repo: local
+    hooks:
+      - id: detect-secrets
+        name: detect-secrets
+        entry: uv run detect-secrets-hook
+        language: system
+        args: [--baseline, .secrets.baseline]
+        exclude: uv\.lock|pnpm-lock\.yaml
+
+  # ---------------------------------------------------------------------------
+  # Security — bandit
+  # Python SAST: catches subprocess injection, eval, weak crypto, assert in
+  # production code, and other OWASP Top 10 patterns. Only runs on services/
+  # and core/ — not infra/ which has legitimate CDK low-severity patterns.
+  # ---------------------------------------------------------------------------
+
+  - repo: local
+    hooks:
+      - id: bandit
+        name: bandit
+        entry: uv run bandit
+        language: system
+        types: [python]
+        files: ^(services|core)/
+        args:
+          - --recursive
+          - --severity-level=medium
+          - --confidence-level=medium
+
+  # ---------------------------------------------------------------------------
+  # Security — checkov (infra/ only)
+  # Scans CDK-synth'd CloudFormation for misconfigurations: open security
+  # groups, unencrypted storage, missing logging, public resources.
+  # Only triggers when infra/ files change.
+  # ---------------------------------------------------------------------------
+
+  - repo: local
+    hooks:
+      - id: checkov
+        name: checkov
+        entry: uv run checkov
+        language: system
+        pass_filenames: false
+        files: ^infra/
+        args:
+          - --directory=infra
+          - --framework=cloudformation
+          - --quiet
+          - --compact
+
+  # ---------------------------------------------------------------------------
+  # Python — ruff (lint + format)
+  # Ruff replaces flake8, isort, and black in a single fast pass.
+  # ---------------------------------------------------------------------------
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.13
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  # ---------------------------------------------------------------------------
+  # Python — mypy
+  # Runs across the whole workspace rather than per-file so cross-module
+  # inference is accurate. Skip with SKIP=mypy git commit if it's too slow
+  # during rapid iteration — CI always runs the full check.
+  # ---------------------------------------------------------------------------
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy
+        language: system
+        types: [python]
+        pass_filenames: false
+        args: [services/, core/]
+
+  # ---------------------------------------------------------------------------
+  # Frontend — ESLint
+  # Only runs when TypeScript/TSX files are staged.
+  # ---------------------------------------------------------------------------
+
+  - repo: local
+    hooks:
+      - id: eslint
+        name: eslint
+        entry: bash -c 'cd services/ui && pnpm lint'
+        language: system
+        files: ^services/ui/src/.*\.[jt]sx?$
+        pass_filenames: false
